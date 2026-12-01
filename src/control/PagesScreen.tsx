@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   Copy,
   GripVertical,
+  Image,
   Layers,
   MonitorPlay,
   Pencil,
@@ -12,24 +12,19 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Video,
 } from 'lucide-react';
-import type { Page } from '@shared/types';
+import type { Card, Page } from '@shared/types';
+import { defaultCardConfig } from '@shared/schemas';
+import { isVideoPage } from '@shared/pages';
 import { newId } from '@shared/ids';
 import { useBoard } from '@/lib/board';
 import { cn } from '@/lib/cn';
-import { Button, EmptyState, Input, Panel, SectionHeading, Toggle } from '@/components/ui';
+import { Button, EmptyState, Input, Modal, Panel, SectionHeading, Toggle } from '@/components/ui';
 import { useFeedback } from './Feedback';
 import { MenuButton, MenuDivider, MenuItem } from './Menu';
 import { PageStage } from './PageStage';
 import { syncRotationPages } from './common';
-
-const INTERVALS = [
-  { value: 15, label: '15s' },
-  { value: 30, label: '30s' },
-  { value: 60, label: '1 min' },
-  { value: 120, label: '2 min' },
-  { value: 300, label: '5 min' },
-];
 
 export function PagesScreen({
   onOpenPage,
@@ -44,6 +39,7 @@ export function PagesScreen({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
   const renameCancelled = useRef(false);
 
   if (!config) return null;
@@ -52,13 +48,46 @@ export function PagesScreen({
   const rotation = config.settings.rotation;
   const hasCalendar = Boolean(config.settings.calendar.url.trim());
 
-  const addPage = () => {
+  const addPage = (kind: 'blank' | 'image' | 'video') => {
     const id = newId('page');
-    const name = pages.length === 0 ? 'Home' : `Page ${pages.length + 1}`;
+    const baseName =
+      kind === 'image'
+        ? 'Photo page'
+        : kind === 'video'
+          ? 'Video page'
+          : pages.length === 0
+            ? 'Home'
+            : `Page ${pages.length + 1}`;
+    let name = baseName;
+    let suffix = 2;
+    while (pages.some((page) => page.name === name)) {
+      name = `${baseName} ${suffix}`;
+      suffix += 1;
+    }
+
+    const { cols, rows } = config.theme.grid;
+    const cards: Card[] =
+      kind === 'blank'
+        ? []
+        : [
+            {
+              id: newId('card'),
+              type: kind,
+              layout: { x: 0, y: 0, w: cols, h: rows },
+              visible: true,
+              fullscreen: true,
+              config: {
+                ...defaultCardConfig(kind),
+                ...(kind === 'video' ? { loop: false } : {}),
+              },
+            },
+          ];
+
     mutate((draft) => {
-      draft.pages.push({ id, name, transition: 'fade', cards: [] });
+      draft.pages.push({ id, name, transition: 'fade', cards });
       syncRotationPages(draft);
     });
+    setAddOpen(false);
     onOpenPage(id);
   };
 
@@ -144,7 +173,7 @@ export function PagesScreen({
         title="Your pages"
         description="A page is one screenful of information. Open a page to change what’s on it, or add another page and let screens take turns."
         action={
-          <Button variant="primary" onClick={addPage}>
+          <Button variant="primary" onClick={() => setAddOpen(true)}>
             <Plus size={16} /> Add a page
           </Button>
         }
@@ -160,7 +189,7 @@ export function PagesScreen({
               <div className="text-sm font-semibold text-ink">Play pages in a loop</div>
               <p className="mt-0.5 max-w-xl text-[13px] leading-relaxed text-muted">
                 {rotation.enabled
-                  ? `Screens move through your pages in order, changing every ${INTERVALS.find((item) => item.value === rotation.intervalSec)?.label ?? `${rotation.intervalSec}s`}.`
+                  ? 'Screens move through your pages in order, using the time set on each page below.'
                   : `Off — screens stay on your start page${pages.length > 1 ? '. Turn this on to show every page.' : '.'}`}
               </p>
             </div>
@@ -177,40 +206,10 @@ export function PagesScreen({
           />
         </div>
 
-        {rotation.enabled ? (
-          <div className="mt-5 border-t border-line pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[13px] font-semibold text-ink">Change page every</div>
-              <div className="flex flex-wrap gap-1.5">
-                {INTERVALS.map((option) => {
-                  const active = rotation.intervalSec === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() =>
-                        mutate((draft) => {
-                          draft.settings.rotation.intervalSec = option.value;
-                        })
-                      }
-                      className={cn(
-                        'inline-flex h-9 min-w-14 items-center justify-center gap-1 rounded-xl border px-3 text-[13px] font-semibold transition',
-                        active
-                          ? 'border-accent bg-accent text-white'
-                          : 'border-line bg-white text-muted hover:border-[#d6d0c2] hover:text-ink',
-                      )}
-                    >
-                      {active ? <Check size={13} /> : null}
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            {pages.length < 2 ? (
-              <p className="mt-3 text-[12px] text-muted">Add a second page and screens will start taking turns.</p>
-            ) : null}
-          </div>
+        {rotation.enabled && pages.length < 2 ? (
+          <p className="mt-4 border-t border-line pt-4 text-[12px] text-muted">
+            Add a second page and screens will start taking turns.
+          </p>
         ) : null}
       </Panel>
 
@@ -220,7 +219,7 @@ export function PagesScreen({
           title="No pages yet"
           body="Add your first page, then put a clock, photos or your school calendar on it."
           action={
-            <Button variant="primary" onClick={addPage}>
+            <Button variant="primary" onClick={() => setAddOpen(true)}>
               <Plus size={16} /> Add a page
             </Button>
           }
@@ -236,6 +235,7 @@ export function PagesScreen({
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {pages.map((page, index) => {
               const isStart = page.id === config.settings.defaultPageId;
+              const videoPage = isVideoPage(page);
               const showLine = dropIndex === index;
               const showEndLine = dropIndex === pages.length && index === pages.length - 1;
               return (
@@ -267,7 +267,7 @@ export function PagesScreen({
                         className="block w-full text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/20"
                         aria-label={`Edit ${page.name}`}
                       >
-                        <PageStage page={page} rounded="rounded-t-3xl" />
+                        <PageStage page={page} rounded="rounded-t-3xl" autoplay={false} />
                       </button>
 
                       <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
@@ -362,7 +362,6 @@ export function PagesScreen({
                             {page.cards.length === 0
                               ? 'Empty page'
                               : `${page.cards.length} item${page.cards.length === 1 ? '' : 's'}`}
-                            {page.rotationSec ? ` · stays ${page.rotationSec}s` : ''}
                           </div>
                         </button>
                       )}
@@ -390,6 +389,20 @@ export function PagesScreen({
                       >
                         <GripVertical size={15} />
                       </button>
+                    </div>
+
+                    <div className="border-t border-line px-4 py-2.5">
+                      <PageDurationField
+                        page={page}
+                        isVideo={videoPage}
+                        defaultSeconds={rotation.intervalSec}
+                        onChange={(seconds) =>
+                          mutate((draft) => {
+                            const target = draft.pages.find((item) => item.id === page.id);
+                            if (target) target.rotationSec = seconds;
+                          })
+                        }
+                      />
                     </div>
                   </article>
                   {showEndLine ? (
@@ -425,6 +438,162 @@ export function PagesScreen({
         <MonitorPlay size={15} />
         Changes appear on screens within a few seconds.
       </div>
+
+      <AddPageModal open={addOpen} onClose={() => setAddOpen(false)} onAdd={addPage} />
+    </div>
+  );
+}
+
+const PAGE_KINDS: {
+  kind: 'blank' | 'image' | 'video';
+  title: string;
+  description: string;
+  icon: typeof Image;
+}[] = [
+  {
+    kind: 'blank',
+    title: 'Blank page',
+    description: 'Add clocks, photos, messages and more yourself.',
+    icon: Layers,
+  },
+  {
+    kind: 'image',
+    title: 'Photo page',
+    description: 'One photo filling the whole screen. Add the photo next.',
+    icon: Image,
+  },
+  {
+    kind: 'video',
+    title: 'Video page',
+    description: 'One video filling the whole screen. Upload a file or paste a link next; the page moves on when the video ends.',
+    icon: Video,
+  },
+];
+
+function AddPageModal({
+  open,
+  onClose,
+  onAdd,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdd: (kind: 'blank' | 'image' | 'video') => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Add a page"
+      description="Start from scratch, or make the whole page a photo or a video."
+    >
+      <div className="space-y-2.5 pb-1">
+        {PAGE_KINDS.map((option) => {
+          const Icon = option.icon;
+          return (
+            <button
+              key={option.kind}
+              type="button"
+              onClick={() => onAdd(option.kind)}
+              className="group flex w-full items-start gap-3.5 rounded-2xl border border-line bg-white p-3.5 text-left transition hover:border-accent/40 hover:bg-accent-soft/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/15"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent transition group-hover:bg-accent group-hover:text-white">
+                <Icon size={20} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-ink">{option.title}</span>
+                <span className="mt-0.5 block text-[12px] leading-snug text-muted">{option.description}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
+function PageDurationField({
+  page,
+  isVideo,
+  defaultSeconds,
+  onChange,
+}: {
+  page: Page;
+  isVideo: boolean;
+  defaultSeconds: number;
+  onChange: (seconds: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(page.rotationSec != null ? String(page.rotationSec) : '');
+
+  useEffect(() => {
+    setDraft(page.rotationSec != null ? String(page.rotationSec) : '');
+  }, [page.id, page.rotationSec]);
+
+  const commit = () => {
+    const raw = draft.trim();
+    if (!raw) {
+      setDraft('');
+      if (page.rotationSec !== undefined) onChange(undefined);
+      return;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      setDraft(page.rotationSec != null ? String(page.rotationSec) : '');
+      return;
+    }
+    const next = Math.max(5, Math.min(3600, Math.round(value)));
+    setDraft(String(next));
+    if (next !== page.rotationSec) onChange(next);
+  };
+
+  const usingVideoLength = isVideo && page.rotationSec == null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      <span className="text-[12px] font-medium text-muted">Time on screen</span>
+      <div className="ml-auto flex items-center gap-1.5">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={5}
+          max={3600}
+          value={draft}
+          placeholder={isVideo ? 'Video' : String(defaultSeconds)}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }}
+          aria-label={`Time ${page.name} stays on screen, in seconds`}
+          title={isVideo ? 'Leave blank to use the length of the video.' : 'Seconds this page stays on screen.'}
+          className="h-8 w-16 rounded-lg border border-line bg-white px-2 text-right text-[12px] font-semibold tabular-nums text-ink outline-none transition placeholder:font-normal placeholder:text-[#a9a79f] focus:border-accent/60 focus:ring-4 focus:ring-accent/10"
+        />
+        <span className="text-[12px] text-muted">sec</span>
+        {isVideo ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft('');
+              onChange(undefined);
+            }}
+            title="Use the length of the video"
+            className={cn(
+              'h-8 rounded-lg border px-2 text-[11px] font-semibold transition',
+              usingVideoLength
+                ? 'border-accent/30 bg-accent-soft text-accent'
+                : 'border-line bg-white text-muted hover:text-ink',
+            )}
+          >
+            Video length
+          </button>
+        ) : null}
+      </div>
+      <p className="w-full text-[11px] leading-snug text-muted">
+        {usingVideoLength
+          ? 'Moves on when the video ends.'
+          : draft
+            ? `Shows for ${draft} seconds, then moves on.`
+            : `Blank uses the default of ${defaultSeconds} seconds.`}
+      </p>
     </div>
   );
 }

@@ -455,7 +455,7 @@ function NoticePreview({ draft, page }: { draft: Announcement; page?: Page }) {
 
   return (
     <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#141a17]">
-      {page ? <PageStage page={page} rounded="rounded-none" className="pointer-events-none absolute inset-0" /> : null}
+      {page ? <PageStage page={page} rounded="rounded-none" autoplay={false} className="pointer-events-none absolute inset-0" /> : null}
       {draft.style === 'banner' ? (
         <div className={cn('absolute inset-x-0 top-0 px-4 py-3 text-white', tone.bar)}>
           {title ? <div className="text-[13px] font-bold leading-tight">{title}</div> : null}

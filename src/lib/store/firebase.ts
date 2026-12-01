@@ -15,7 +15,7 @@ import type { Announcement, Asset, BoardConfig, Command, ScheduleMeta, Screen, S
 import { mergeBoardConfig } from '@shared/merge';
 import { newId } from '@shared/ids';
 import type { BoardStore, SaveOptions, Unsubscribe } from './types';
-import { blobToBase64, compressImage } from '../image';
+import { compressImage } from '../image';
 
 function clean<T>(value: T): T {
   // Firestore rejects undefined field values. Round-tripping removes them.
@@ -265,12 +265,38 @@ export class FirebaseStore implements BoardStore {
     });
   }
 
+  private async withPermissionRetry<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code !== 'permission-denied') throw error;
+      // Custom claims (like the art teacher role) may not be in the cached
+      // token yet. Force-refresh once and retry before surfacing the error.
+      const user = this.auth.currentUser;
+      if (user) {
+        try {
+          await user.getIdToken(true);
+          return await action();
+        } catch (retryError) {
+          const retryCode = (retryError as { code?: string } | null)?.code;
+          if (retryCode !== 'permission-denied') throw retryError;
+        }
+      }
+      throw new Error(
+        'You do not have permission to change Student Art. Sign out and sign in again, or ask an admin to check your account.',
+      );
+    }
+  }
+
   async saveStudentArt(item: StudentArtItem) {
-    await setDoc(doc(this.boardDoc(), 'studentArt', item.id), clean(item));
+    await this.withPermissionRetry(() =>
+      setDoc(doc(this.boardDoc(), 'studentArt', item.id), clean(item)),
+    );
   }
 
   async deleteStudentArt(id: string) {
-    await deleteDoc(doc(this.boardDoc(), 'studentArt', id));
+    await this.withPermissionRetry(() => deleteDoc(doc(this.boardDoc(), 'studentArt', id)));
   }
 
   subscribeScheduleMeta(cb: (meta: ScheduleMeta | null) => void): Unsubscribe {
@@ -284,42 +310,64 @@ export class FirebaseStore implements BoardStore {
     void meta;
   }
 
-  async uploadImage(file: File, token?: string | null): Promise<Asset> {
+  private async uploadBlob(
+    blob: Blob,
+    filename: string,
+    contentType: string,
+    token?: string | null,
+  ): Promise<Asset> {
     if (!token) throw new Error('Sign in again before uploading.');
-    const compressed = await compressImage(file);
-    const data = await blobToBase64(compressed.blob);
     const response = await fetch('/api/upload', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': contentType,
         Authorization: `Bearer ${token}`,
+        'X-Filename': encodeURIComponent(filename),
       },
-      body: JSON.stringify({
-        filename: compressed.filename,
-        contentType: compressed.contentType,
-        data,
-        width: compressed.width,
-        height: compressed.height,
-      }),
+      body: blob,
     });
-    const json = (await response.json().catch(() => ({}))) as {
+    const text = await response.text();
+    let json: {
       id?: string;
       url?: string;
       filename?: string;
       error?: string;
-    };
+    } = {};
+    try {
+      json = JSON.parse(text) as typeof json;
+    } catch {
+      json = { error: text.slice(0, 200) };
+    }
     if (!response.ok || !json.url) {
+      if (response.status === 413) {
+        throw new Error('That file is too large to upload. Try a smaller file or paste a link instead.');
+      }
       throw new Error(json.error || `Upload failed (${response.status}).`);
     }
     return {
       id: newId('asset'),
       url: json.url,
       cdnId: json.id,
-      name: json.filename ?? compressed.filename,
-      width: compressed.width,
-      height: compressed.height,
-      bytes: compressed.blob.size,
+      name: json.filename ?? filename,
+      bytes: blob.size,
       createdAt: Date.now(),
     };
+  }
+
+  async uploadImage(file: File, token?: string | null): Promise<Asset> {
+    const compressed = await compressImage(file);
+    const asset = await this.uploadBlob(
+      compressed.blob,
+      compressed.filename,
+      compressed.contentType,
+      token,
+    );
+    return { ...asset, width: compressed.width, height: compressed.height };
+  }
+
+  async uploadVideo(file: File, token?: string | null): Promise<Asset> {
+    const contentType = file.type || 'video/mp4';
+    if (!contentType.startsWith('video/')) throw new Error('That file is not a video.');
+    return this.uploadBlob(file, file.name || 'clip.mp4', contentType, token);
   }
 }

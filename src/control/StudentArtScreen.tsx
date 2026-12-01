@@ -9,11 +9,10 @@ import { Button } from '@/components/ui';
 import { useFeedback } from './Feedback';
 
 export function StudentArtScreen() {
-  const { signOut, email } = useAuth();
+  const { signOut, email, user, getToken } = useAuth();
   const { toast, confirm } = useFeedback();
   const items = useStudentArt();
   const store = getStore();
-  const { getToken } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -27,7 +26,7 @@ export function StudentArtScreen() {
     }
     setBusy(true);
     try {
-      const token = await getToken();
+      const token = user ? await user.getIdToken(true) : await getToken();
       for (const file of images) {
         const asset = await store.uploadImage(file, token);
         const item: StudentArtItem = {

@@ -24,11 +24,14 @@ export function PageStage({
   className,
   rounded = 'rounded-2xl',
   padding = '2.4%',
+  autoplay = true,
 }: {
   page: Page;
   className?: string;
   rounded?: string;
   padding?: string;
+  /** Turn off in lists of pages so video thumbnails stay still. */
+  autoplay?: boolean;
 }) {
   const { config } = useBoard();
   const [ref, size] = useElementSize<HTMLDivElement>();
@@ -56,7 +59,7 @@ export function PageStage({
       >
         <Background background={background} lite={false} />
         <div className="absolute inset-0" style={{ padding }}>
-          <DisplayContext.Provider value={{ theme, lite: false, editing: false, pageId: page.id }}>
+          <DisplayContext.Provider value={{ theme, lite: false, editing: false, autoplay, pageId: page.id }}>
             <PageRenderer page={page} />
           </DisplayContext.Provider>
         </div>

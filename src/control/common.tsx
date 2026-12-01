@@ -88,7 +88,7 @@ export function cardSummary(card: Card): string {
     case 'image':
       return config.url ? 'One photo' : 'No photo yet';
     case 'video':
-      return config.url ? 'Plays on a loop' : 'No video yet';
+      return config.url ? (config.loop === false ? 'Plays once' : 'Plays on a loop') : 'No video yet';
     case 'iframe':
       return config.url ? 'Embedded web page' : 'No web address yet';
     case 'markdown':
@@ -157,6 +157,47 @@ export function useImageUploader() {
         setBusy(false);
       }
       return uploaded;
+    },
+    [getToken, store, toast],
+  );
+
+  return { upload, busy };
+}
+
+/** Keep this in step with api/upload.ts and the Vercel request limit. */
+export const MAX_VIDEO_BYTES = 18 * 1024 * 1024;
+
+export function useVideoUploader() {
+  const store = getStore();
+  const { getToken } = useAuth();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+
+  const upload = useCallback(
+    async (files: File[]): Promise<Asset[]> => {
+      const video = files.find((file) => file.type.startsWith('video/'));
+      if (!video) {
+        toast('Please choose a video file (MP4 or WebM works best).', 'error');
+        return [];
+      }
+      if (video.size > MAX_VIDEO_BYTES) {
+        toast(
+          `That video is larger than ${Math.round(MAX_VIDEO_BYTES / (1024 * 1024))} MB. Try a smaller file or paste a video link.`,
+          'error',
+        );
+        return [];
+      }
+      setBusy(true);
+      try {
+        const token = await getToken();
+        const asset = await store.uploadVideo(video, token);
+        return [asset];
+      } catch (error) {
+        toast(error instanceof Error ? error.message : 'That video could not be uploaded.', 'error');
+        return [];
+      } finally {
+        setBusy(false);
+      }
     },
     [getToken, store, toast],
   );

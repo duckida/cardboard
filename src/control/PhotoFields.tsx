@@ -4,21 +4,24 @@ import type { PhotoImage } from '@shared/types';
 import { useAssets } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
 import { Button, Field, Input, Textarea } from '@/components/ui';
-import { useImageUploader } from './common';
+import { useImageUploader, useVideoUploader } from './common';
 
 function DropSurface({
   busy,
   multiple,
   onFiles,
   compact,
+  kind = 'photo',
 }: {
   busy: boolean;
   multiple?: boolean;
   onFiles: (files: File[]) => void;
   compact?: boolean;
+  kind?: 'photo' | 'video';
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const video = kind === 'video';
 
   return (
     <div
@@ -52,17 +55,23 @@ function DropSurface({
         </span>
         <span className="min-w-0">
           <span className="block text-[13px] font-semibold text-ink">
-            {busy ? 'Uploading…' : multiple ? 'Add photos' : 'Add a photo'}
+            {busy
+              ? 'Uploading…'
+              : video
+                ? 'Add a video'
+                : multiple
+                  ? 'Add photos'
+                  : 'Add a photo'}
           </span>
           <span className="mt-0.5 block text-[12px] leading-snug text-muted">
-            Drag a photo here, or click to choose one.
+            {video ? 'Drag a video here, or click to choose one.' : 'Drag a photo here, or click to choose one.'}
           </span>
         </span>
       </button>
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={video ? 'video/*' : 'image/*'}
         multiple={multiple}
         className="hidden"
         onChange={(event) => {
@@ -165,6 +174,80 @@ export function SinglePhotoField({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="https://…"
+          type="url"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function SingleVideoField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (url: string) => void;
+}) {
+  const { upload, busy } = useVideoUploader();
+  const [showLink, setShowLink] = useState(false);
+
+  const add = async (files: File[]) => {
+    const assets = await upload(files.slice(0, 1));
+    if (assets[0]) onChange(assets[0].url);
+  };
+
+  return (
+    <div className="space-y-3">
+      {value ? (
+        <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
+          <video
+            key={value}
+            src={value}
+            className="aspect-video w-full bg-black object-contain"
+            controls
+            playsInline
+            preload="metadata"
+          />
+          <div className="absolute right-2 top-2 flex gap-1.5">
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-white/95 px-2.5 text-[12px] font-semibold text-ink shadow-sm">
+              <Upload size={13} /> Replace
+              <input
+                type="file"
+                accept="video/*"
+                className="hidden"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  if (files.length) void add(files);
+                  event.target.value = '';
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              aria-label="Remove video"
+              onClick={() => onChange('')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/95 text-muted shadow-sm transition hover:text-danger"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <DropSurface busy={busy} kind="video" onFiles={(files) => void add(files)} />
+      )}
+
+      <button
+        type="button"
+        onClick={() => setShowLink((value) => !value)}
+        className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-muted transition hover:text-ink"
+      >
+        <Link2 size={13} /> {showLink ? 'Hide web address' : 'Use a web address instead'}
+      </button>
+      {showLink ? (
+        <Input
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="https://…/video.mp4"
           type="url"
         />
       ) : null}

@@ -12,7 +12,7 @@ const GROUPS: { title: string; types: CardType[] }[] = [
 const DESCRIPTIONS: Record<CardType, string> = {
   photo: 'A set of photos that take turns.',
   image: 'A single picture, with an optional caption.',
-  video: 'A short video that plays on a loop.',
+  video: 'A short video. Upload a file or paste a link.',
   studentArt: "Student artwork that takes turns on the screen.",
   clock: 'The time and date.',
   weather: 'Today and the next few days.',

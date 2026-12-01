@@ -217,6 +217,21 @@ export class LocalStore implements BoardStore {
       createdAt: Date.now(),
     };
   }
+
+  async uploadVideo(file: File): Promise<Asset> {
+    // Demo boards live in localStorage, so large clips do not fit. The hosted
+    // version uploads to the CDN instead. Data URLs add about a third.
+    if (file.size > 1.5 * 1024 * 1024) {
+      throw new Error('Videos in the local demo are limited to 1.5 MB. Paste a video link instead.');
+    }
+    return {
+      id: newId('asset'),
+      url: await blobToDataUrl(file),
+      name: file.name || 'clip.mp4',
+      bytes: file.size,
+      createdAt: Date.now(),
+    };
+  }
 }
 
 export function resetLocalDemo() {

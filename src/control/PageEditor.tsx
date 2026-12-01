@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Card, CardType, Page, Rect } from '@shared/types';
 import { defaultCardConfig } from '@shared/schemas';
+import { isVideoPage } from '@shared/pages';
 import { newId } from '@shared/ids';
 import { clampRect, findFreeSpot, gridMetrics } from '@shared/layout';
 import { CARD_DEFS } from '@/cards/registry';
@@ -45,6 +46,7 @@ import {
   isMediaCard,
   syncRotationPages,
   useImageUploader,
+  useVideoUploader,
 } from './common';
 
 type CardDraftOptions = {
@@ -74,7 +76,9 @@ export function PageEditor({
 }) {
   const { config, mutate, beginHistory } = useBoard();
   const { confirm, toast } = useFeedback();
-  const { upload, busy: uploading } = useImageUploader();
+  const imageUploads = useImageUploader();
+  const videoUploads = useVideoUploader();
+  const uploading = imageUploads.busy || videoUploads.busy;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -106,6 +110,12 @@ export function PageEditor({
 
   useEffect(() => {
     setSelectedId(null);
+    // Opening a page that is just one fullscreen photo or video (for example
+    // one made from the Pages screen) should take you straight to its settings.
+    const lone = page?.cards.length === 1 ? page.cards[0] : null;
+    if (lone && lone.fullscreen && isMediaCard(lone)) setSelectedId(lone.id);
+    // Only run when moving between pages.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId]);
 
   useEffect(() => {
@@ -291,25 +301,46 @@ export function PageEditor({
     fullscreen: boolean,
     point?: { x: number; y: number },
   ) => {
-    const assets = await upload(files);
-    if (!assets.length) return;
+    const videos = files.filter((file) => file.type.startsWith('video/'));
+    const images = files.filter((file) => file.type.startsWith('image/'));
+    let added = 0;
 
-    if (assets.length === 1) {
-      const asset = assets[0];
-      addCard('image', {
-        fullscreen,
-        layout: fullscreen ? undefined : point ? layoutFromPoint(point.x, point.y, 'image') : undefined,
-        config: { url: asset.url, caption: asset.caption ?? '' },
-      });
-    } else {
-      addCard('photo', {
-        fullscreen,
-        config: {
-          images: assets.map((asset) => ({ url: asset.url, caption: asset.caption ?? '' })),
-        },
-      });
+    if (videos.length) {
+      const videoAssets = await videoUploads.upload(videos.slice(0, 1));
+      const asset = videoAssets[0];
+      if (asset) {
+        addCard('video', {
+          fullscreen,
+          layout: fullscreen ? undefined : point ? layoutFromPoint(point.x, point.y, 'video') : undefined,
+          config: { url: asset.url, loop: false },
+        });
+        added += 1;
+      }
     }
-    toast(`${assets.length} photo${assets.length === 1 ? '' : 's'} added.`, 'success');
+
+    if (images.length) {
+      const assets = await imageUploads.upload(images);
+      if (assets.length === 1) {
+        const asset = assets[0];
+        addCard('image', {
+          fullscreen,
+          layout: fullscreen ? undefined : point ? layoutFromPoint(point.x, point.y, 'image') : undefined,
+          config: { url: asset.url, caption: asset.caption ?? '' },
+        });
+      } else if (assets.length > 1) {
+        addCard('photo', {
+          fullscreen,
+          config: {
+            images: assets.map((asset) => ({ url: asset.url, caption: asset.caption ?? '' })),
+          },
+        });
+      }
+      added += assets.length;
+    }
+
+    if (added > 0) {
+      toast(`${added} item${added === 1 ? '' : 's'} added.`, 'success');
+    }
   };
 
   const duplicatePage = () => {
@@ -513,7 +544,7 @@ export function PageEditor({
                 <div className="absolute inset-2 rounded-[22px] border-2 border-dashed border-white/65 bg-black/35" />
                 <div className="absolute inset-x-6 bottom-8 text-center">
                   <div className="mx-auto inline-flex items-center gap-2 rounded-2xl bg-black/55 px-4 py-2.5 text-[13px] font-medium text-white backdrop-blur">
-                    <ImagePlus size={16} /> Drop photos to add them to this page
+                    <ImagePlus size={16} /> Drop photos or videos to add them to this page
                   </div>
                 </div>
               </div>
@@ -557,7 +588,7 @@ export function PageEditor({
 
             {uploading ? (
               <div className="absolute right-3 top-3 z-50 inline-flex items-center gap-2 rounded-xl bg-black/60 px-3 py-2 text-[12px] font-semibold text-white backdrop-blur">
-                <Loader2 size={14} className="animate-spin" /> Adding photos…
+                <Loader2 size={14} className="animate-spin" /> Adding files…
               </div>
             ) : null}
           </div>
@@ -743,6 +774,7 @@ function PageDetails({
   canDelete: boolean;
 }) {
   const isStart = page.id === config.settings.defaultPageId;
+  const videoPage = isVideoPage(page);
   const defaultSeconds = config.settings.rotation.intervalSec;
   const intervals = Array.from(new Set([10, 15, 20, 30, 45, 60, 120, page.rotationSec].filter(Boolean))) as number[];
 
@@ -785,9 +817,16 @@ function PageDetails({
         )}
       </div>
 
-      <Field label="Time on screen" help="Only matters when pages are looping. Leave on default unless this page needs longer.">
+      <Field
+        label="Time on screen"
+        help={
+          videoPage
+            ? 'Leave this on video length and the page moves on as soon as the clip ends.'
+            : 'Only matters when pages are looping. Leave on default unless this page needs longer.'
+        }
+      >
         <Select value={page.rotationSec ? String(page.rotationSec) : ''} onChange={(event) => onSetSeconds(event.target.value)}>
-          <option value="">Default ({defaultSeconds} seconds)</option>
+          <option value="">{videoPage ? 'Video length (auto)' : `Default (${defaultSeconds} seconds)`}</option>
           {intervals.map((seconds) => (
             <option key={seconds} value={seconds}>
               {seconds < 60 ? `${seconds} seconds` : `${seconds / 60} minute${seconds === 60 ? '' : 's'}`}

@@ -61,7 +61,17 @@ export function DisplayApp() {
 
   return (
     <DisplayContext.Provider
-      value={{ theme, lite, editing: false, screenId, pageId: state.page.id }}
+      value={{
+        theme,
+        lite,
+        editing: false,
+        autoplay: true,
+        loopVideos: state.loopVideos,
+        screenId,
+        pageId: state.page.id,
+        onMediaEnded: state.onMediaEnded,
+        onMediaDuration: state.onMediaDuration,
+      }}
     >
       <div
         className="cb-display"

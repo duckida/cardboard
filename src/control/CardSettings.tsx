@@ -31,7 +31,7 @@ import {
 import { cn } from '@/lib/cn';
 import { useFeedback } from './Feedback';
 import { MenuButton, MenuDivider, MenuItem } from './Menu';
-import { PhotoListField, SinglePhotoField } from './PhotoFields';
+import { PhotoListField, SinglePhotoField, SingleVideoField } from './PhotoFields';
 import { cardKind, cardLabel, cardSummary } from './common';
 
 const TIMEZONES = [
@@ -403,13 +403,11 @@ function CardContentFields({
     case 'video':
       return (
         <>
-          <Field label="Video link" help="A direct MP4 or WebM link works best. YouTube links belong in a Web page card.">
-            <Input
-              value={cfg.url ?? ''}
-              onChange={(event) => set('url', event.target.value)}
-              placeholder="https://…/video.mp4"
-              type="url"
-            />
+          <Field
+            label="Video"
+            help="Upload an MP4 or WebM file, or paste a direct link. YouTube links belong in a Web page card."
+          >
+            <SingleVideoField value={cfg.url ?? ''} onChange={(url) => set('url', url)} />
           </Field>
           <ToggleRow label="Repeat the video" checked={cfg.loop !== false} onChange={(value) => set('loop', value)} />
           <ToggleRow

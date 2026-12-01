@@ -34,6 +34,7 @@
     }
   ],
   "functions": {
-    "api/**/*.ts": { "maxDuration": 10, "memory": 512 }
+    "api/**/*.ts": { "maxDuration": 10, "memory": 512 },
+    "api/upload.ts": { "maxDuration": 60, "memory": 1024 }
   }
 }

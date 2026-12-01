@@ -55,7 +55,7 @@ Import the project into Vercel with the default build settings (`npm run build`,
 
 - `FIREBASE_SERVICE_ACCOUNT` — the service account JSON for the same Firebase project as `VITE_FIREBASE_PROJECT_ID`. One line, pretty-printed, quoted, or base64-encoded all work. Required for creating art teacher accounts and for uploads; without it those endpoints return a configuration error instead of pretending the session expired.
 - `ADMIN_EMAIL` — optional emergency/UI fallback; the custom claim is still recommended.
-- `HACKCLUB_CDN_KEY` — Hack Club CDN v4 bearer key for image uploads.
+- `HACKCLUB_CDN_KEY` — Hack Club CDN v4 bearer key for photo and video uploads.
 
 Do not prefix server secrets with `VITE_`; Vite embeds those variables in the browser bundle.
 
@@ -73,7 +73,9 @@ Set the same variables in Vercel for **Preview** and **Production** as appropria
 
 In **Control → Settings → Calendar**, paste the SOCS iCalendar URL (a `webcal://` URL is accepted and normalized to HTTPS). Choose whether approved/internal events should be included, then test the feed. Screens receive normalized events through `/api/schedule`.
 
-Photos are resized to WebP in the browser and uploaded through `/api/upload` to Hack Club CDN. Image and photo cards support individual captions. Add a **Video** card for direct MP4 or WebM files, and turn on **Fullscreen** on an Image, Video or Embed card to make it fill the whole screen edge to edge.
+Photos are resized to WebP in the browser and uploaded through `/api/upload` to Hack Club CDN. Image and photo cards support individual captions. Video cards accept an uploaded MP4/WebM file or a direct link, and **Add a page → Video page** makes a whole-screen video page that moves on when the clip ends. Turn on **Fullscreen** on an Image, Video or Embed card to make it fill the whole screen edge to edge.
+
+`/api/upload` streams the raw file to the CDN and allows files up to 18 MB. Vercel's default function request limit is 4.5 MB, so larger videos are rejected before they reach the function unless the project opts into [large request bodies](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib). Videos that are too large can still be used by pasting a direct link.
 
 ## JSON backup
 

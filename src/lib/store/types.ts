@@ -59,4 +59,5 @@ export interface BoardStore {
   setScheduleMeta(meta: ScheduleMeta): Promise<void>;
 
   uploadImage(file: File, token?: string | null): Promise<Asset>;
+  uploadVideo(file: File, token?: string | null): Promise<Asset>;
 }

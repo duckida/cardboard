@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardConfig, Page, Screen } from '@shared/types';
+import { followsVideoLength } from '@shared/pages';
 import { getStore } from '@/lib/store';
 import { useScreens } from '@/lib/hooks';
 import { dayKey } from '@/lib/time';
@@ -16,7 +17,11 @@ export interface DisplayState {
   screen: Screen | null;
   blank: boolean;
   identify: boolean;
+  /** True when pages are not taking turns, so video pages should repeat. */
+  loopVideos: boolean;
   goTo: (pageId: string) => void;
+  onMediaEnded: () => void;
+  onMediaDuration: (seconds: number) => void;
 }
 
 export function useDisplayController(screenId: string | undefined, config: BoardConfig | null): DisplayState {
@@ -31,6 +36,7 @@ export function useDisplayController(screenId: string | undefined, config: Board
   const [override, setOverride] = useState<string | null>(null);
   const [blank, setBlank] = useState(false);
   const [identify, setIdentify] = useState(false);
+  const [mediaDuration, setMediaDuration] = useState<{ pageId: string; seconds: number } | null>(null);
   const identifyTimer = useRef<number | null>(null);
 
   // Per-screen custom selection: null/undefined means use the default/main selection.
@@ -63,6 +69,25 @@ export function useDisplayController(screenId: string | undefined, config: Board
   const base = rotated ?? defaultPage ?? null;
   const page = (override && pages.find((item) => item.id === override)) || base;
 
+  const currentRotationPage =
+    rotationPages.length > 0 ? rotationPages[rotationIndex % rotationPages.length] : null;
+
+  const onMediaDuration = useCallback(
+    (seconds: number) => {
+      if (!currentRotationPage) return;
+      setMediaDuration({ pageId: currentRotationPage.id, seconds });
+    },
+    [currentRotationPage?.id],
+  );
+
+  const onMediaEnded = useCallback(() => {
+    if (override) return;
+    if (rotationPages.length < 2) return;
+    const current = rotationPages[rotationIndex % rotationPages.length];
+    if (!current || !followsVideoLength(current)) return;
+    setRotationIndex((index) => index + 1);
+  }, [override, rotationPages, rotationIndex]);
+
   // Keep the rotation index in range when the page list changes.
   useEffect(() => {
     if (rotationPages.length === 0) {
@@ -72,15 +97,30 @@ export function useDisplayController(screenId: string | undefined, config: Board
     if (rotationIndex >= rotationPages.length) setRotationIndex(0);
   }, [rotationPages.length, rotationIndex]);
 
-  // Rotation — each page stays up for its own duration (or the default interval).
+  // Rotation — each page stays up for its own duration. Video pages without a
+  // fixed time follow the clip, with a small buffer in case playback is blocked.
   useEffect(() => {
     if (override) return;
     if (rotationPages.length < 2) return;
     const current = rotationPages[rotationIndex % rotationPages.length];
-    const seconds = Math.max(5, current?.rotationSec ?? settings?.rotation.intervalSec ?? 30);
+    if (!current) return;
+
+    const fallback = Math.max(5, settings?.rotation.intervalSec ?? 30);
+    let seconds: number;
+    if (current.rotationSec != null) {
+      seconds = Math.max(5, current.rotationSec);
+    } else if (followsVideoLength(current)) {
+      const known = mediaDuration?.pageId === current.id ? mediaDuration.seconds : null;
+      // Metadata normally arrives within a second or two; the fallback keeps a
+      // broken or blocked video from freezing the rotation forever.
+      seconds = known != null ? known + 2 : fallback;
+    } else {
+      seconds = fallback;
+    }
+
     const timer = window.setTimeout(() => setRotationIndex((index) => index + 1), seconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [settings?.rotation.intervalSec, rotationPages, rotationIndex, override]);
+  }, [settings?.rotation.intervalSec, rotationPages, rotationIndex, override, mediaDuration]);
 
   // Presence + heartbeat
   useEffect(() => {
@@ -167,6 +207,9 @@ export function useDisplayController(screenId: string | undefined, config: Board
     screen,
     blank,
     identify,
+    loopVideos: !rotating || Boolean(override),
     goTo: (pageId: string) => setOverride(pageId),
+    onMediaEnded,
+    onMediaDuration,
   };
 }

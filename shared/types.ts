@@ -89,7 +89,10 @@ export interface Page {
   theme?: Partial<Theme>;
   background?: Background;
   transition: Transition;
-  /** Seconds this page stays on screen during rotation. Falls back to settings.rotation.intervalSec. */
+  /**
+   * Seconds this page stays on screen during rotation. Leave undefined to use
+   * settings.rotation.intervalSec, or for a video page, the length of the clip.
+   */
   rotationSec?: number;
   cards: Card[];
 }
